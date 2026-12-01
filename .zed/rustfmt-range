@@ -1,0 +1,73 @@
+#!/usr/bin/python3
+"""Adapt stable rustfmt to rust-analyzer's line-range requests."""
+
+import difflib
+import json
+import os
+import re
+import subprocess
+import sys
+
+
+def format_source(command, source):
+    result = subprocess.run(command, input=source.encode("utf-8"), stdout=subprocess.PIPE)
+    if result.returncode:
+        raise SystemExit(result.returncode)
+    return result.stdout.decode("utf-8")
+
+
+def restrict_to_lines(source, formatted, first_line, last_line):
+    line_starts = [0, *(newline.end() for newline in re.finditer("\n", source))]
+    start = line_starts[first_line - 1]
+    end = line_starts[last_line] if last_line < len(line_starts) else len(source)
+    source_lines = re.split(r"(?<=\n)", source)
+    formatted_lines = re.split(r"(?<=\n)", formatted)
+    line_changes = difflib.SequenceMatcher(None, source_lines, formatted_lines, autojunk=False)
+
+    edits = []
+    for operation, old_start, old_end, new_start, new_end in line_changes.get_opcodes():
+        if operation == "equal":
+            continue
+        offset = line_starts[old_start] if old_start < len(line_starts) else len(source)
+        old_text = "".join(source_lines[old_start:old_end])
+        new_text = "".join(formatted_lines[new_start:new_end])
+        if offset >= end or offset + len(old_text) < start:
+            continue
+
+        # A block of adjacent changed lines can span both sides of the selection.
+        changes = difflib.SequenceMatcher(None, old_text, new_text, autojunk=False)
+        for operation, left, right, new_left, new_right in changes.get_opcodes():
+            left += offset
+            right += offset
+            if operation != "equal" and start <= left < end and right <= end:
+                edits.append((left, right, new_text[new_left:new_right]))
+
+    for left, right, replacement in reversed(edits):
+        source = source[:left] + replacement + source[right:]
+    return source
+
+
+def main():
+    arguments = sys.argv[1:]
+    if "--file-lines" not in arguments:
+        os.execv("/usr/bin/rustfmt", ["rustfmt", *arguments])
+
+    range_index = arguments.index("--file-lines")
+    [selection] = json.loads(arguments[range_index + 1])
+    del arguments[range_index:range_index + 2]
+    arguments.remove("--unstable-features")
+    if "--edition" not in arguments:
+        arguments.extend(["--edition", "2024"])
+    command = ["/usr/bin/rustfmt", *arguments, "--config", "reorder_imports=false,reorder_modules=false"]
+
+    source = sys.stdin.buffer.read().decode("utf-8")
+    formatted = format_source(command, source)
+    restricted = restrict_to_lines(source, formatted, *selection["range"])
+    if restricted != source:
+        # Reject a partial edit that leaves a construct unparsable.
+        format_source(command, restricted)
+    sys.stdout.buffer.write(restricted.encode("utf-8"))
+
+
+if __name__ == "__main__":
+    main()

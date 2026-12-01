@@ -1,0 +1,22 @@
+{
+  "languages": {
+    "Rust": {
+      "formatter": { "language_server": { "name": "rust-analyzer" } },
+      "format_on_save": "off"
+    }
+  },
+  "lsp": {
+    "rust-analyzer": {
+      "binary": {
+        "env": {
+          "RUSTFMT": "/home/cybermeatball/Files/Rust_simulator/.zed/rustfmt-range"
+        }
+      },
+      "initialization_options": {
+        "rustfmt": {
+          "rangeFormatting": { "enable": true }
+        }
+      }
+    }
+  }
+}
