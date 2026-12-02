@@ -1,6 +1,7 @@
 mod loader;
 mod memory;
 mod decoder;
+mod core;
 
 use clap::Parser;
 use std::path::PathBuf;
@@ -15,13 +16,12 @@ struct Cli {
 
 fn main() -> Result<(), loader::LoadError> {
     let cli = Cli::parse();
-    let mut memory = memory::Memory::new(0, 0, 0, 0);
+    let mut memory = Box::new(memory::Memory::new(0, 0, 0, 0));
 
     loader::load_executable(&mut memory, cli.path.as_path())?;
 
-    let word = memory.fetch_instruction(0x0004).expect("fetch failed");
-    let instruction = decoder::decode(word).expect("decode failed");
-    instruction.dump();
+    let core = core::Core::new(memory);
 
+    core.dump().expect("Dump error!");
     Ok(())
 }
